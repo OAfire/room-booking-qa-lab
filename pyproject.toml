@@ -1,0 +1,23 @@
+[project]
+name = "room-booking-qa-lab"
+version = "0.1.0"
+description = "Room booking demo with multi-layer QA examples"
+requires-python = ">=3.11"
+dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1"]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<9", "httpx>=0.27,<1", "ruff>=0.9,<1", "playwright>=1.50,<2"]
+load = ["locust>=2.30,<3"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["ui: browser tests requiring Chromium"]
+
+[tool.setuptools.package-data]
+room_booking = ["static/*.html"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]

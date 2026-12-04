@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Room Booking QA Lab</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; color: #172333; background: #f4f7fb; }
+    body { max-width: 900px; margin: auto; padding: 1.5rem; }
+    header, section { background: white; border-radius: 12px; padding: 1.25rem; margin-bottom: 1rem; }
+    h1 { margin-top: 0; } label { display: block; margin: .8rem 0 .25rem; }
+    input, select, button { font: inherit; padding: .6rem; border-radius: 6px; border: 1px solid #8794a5; }
+    input, select { box-sizing: border-box; width: 100%; }
+    button { cursor: pointer; background: #1558ba; color: white; border-color: #1558ba; margin-top: .8rem; }
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #f59e0b; }
+    .card { border: 1px solid #d5deea; border-radius: 8px; padding: .8rem; margin: .6rem 0; }
+    .error { color: #a00020; } .success { color: #116329; }
+  </style>
+</head>
+<body>
+  <header><h1>Room Booking QA Lab</h1><p>Find a meeting room and reserve a time slot.</p><a href="/docs">API documentation</a></header>
+  <main>
+    <section aria-labelledby="search-heading">
+      <h2 id="search-heading">Find a room</h2>
+      <form id="search-form">
+        <label for="start">Start</label><input id="start" type="datetime-local" required>
+        <label for="end">End</label><input id="end" type="datetime-local" required>
+        <label for="capacity">Minimum capacity</label><input id="capacity" type="number" min="1" value="1" required>
+        <button type="submit">Search availability</button>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+      <div id="rooms" aria-label="Available rooms"></div>
+    </section>
+    <section aria-labelledby="booking-heading">
+      <h2 id="booking-heading">Your bookings</h2>
+      <div id="bookings"></div>
+    </section>
+  </main>
+  <script>
+    const status = document.querySelector('#status');
+    const rooms = document.querySelector('#rooms');
+    const bookings = document.querySelector('#bookings');
+    const form = document.querySelector('#search-form');
+    let interval = null;
+    function say(message, error = false) { status.textContent = message; status.className = error ? 'error' : 'success'; }
+    async function request(url, options) {
+      const response = await fetch(url, options);
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(typeof body.detail === 'string' ? body.detail : `Request failed (${response.status})`);
+      }
+      return response.status === 204 ? null : response.json();
+    }
+    async function refreshBookings() {
+      const data = await request('/api/bookings');
+      bookings.replaceChildren();
+      if (!data.length) { bookings.textContent = 'No bookings yet.'; return; }
+      for (const booking of data) {
+        const card = document.createElement('div'); card.className = 'card';
+        const text = document.createElement('span');
+        text.textContent = `${booking.title} · Room ${booking.room_id} · ${booking.start_at} to ${booking.end_at}`;
+        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel booking';
+        cancel.setAttribute('aria-label', `Cancel booking ${booking.title}`);
+        cancel.addEventListener('click', async () => {
+          try { await request(`/api/bookings/${booking.id}`, {method: 'DELETE'}); say('Booking cancelled.'); await refreshBookings(); }
+          catch (error) { say(error.message, true); }
+        });
+        card.append(text, document.createElement('br'), cancel); bookings.append(card);
+      }
+    }
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault(); rooms.replaceChildren();
+      const start = new Date(document.querySelector('#start').value);
+      const end = new Date(document.querySelector('#end').value);
+      if (!(start < end)) { say('End must be after start.', true); return; }
+      interval = {start_at: start.toISOString(), end_at: end.toISOString()};
+      const query = new URLSearchParams({...interval, min_capacity: document.querySelector('#capacity').value});
+      try {
+        const data = await request(`/api/rooms?${query}`);
+        say(data.length ? `${data.length} room(s) available.` : 'No rooms available.');
+        for (const room of data) {
+          const card = document.createElement('div'); card.className = 'card';
+          const heading = document.createElement('h3'); heading.textContent = room.name;
+          const detail = document.createElement('p'); detail.textContent = `Capacity: ${room.capacity}. ${room.equipment}`;
+          const label = document.createElement('label'); label.textContent = `Booking title for ${room.name}`;
+          const title = document.createElement('input'); title.required = true; title.maxLength = 100;
+          title.id = `title-${room.id}`; label.htmlFor = title.id;
+          const book = document.createElement('button'); book.type = 'button'; book.textContent = `Book ${room.name}`;
+          book.addEventListener('click', async () => {
+            if (!title.value.trim()) { say('Enter a booking title.', true); title.focus(); return; }
+            try {
+              await request('/api/bookings', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({room_id: room.id, title: title.value, ...interval})});
+              say(`${room.name} booked.`); rooms.replaceChildren(); await refreshBookings();
+            } catch (error) { say(error.message, true); }
+          });
+          card.append(heading, detail, label, title, document.createElement('br'), book); rooms.append(card);
+        }
+      } catch (error) { say(error.message, true); }
+    });
+    refreshBookings().catch(error => say(error.message, true));
+  </script>
+</body>
+</html>
